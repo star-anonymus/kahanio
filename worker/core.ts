@@ -150,3 +150,35 @@ export function sameSecret(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
+
+// ---- Voice provider refusals: turn FameSpeak's error into a reason people can act on ----
+export type ProviderRefusal = { error: string; code: string; unavailable: boolean };
+
+/** Reads FameSpeak's error body (never the key) and says what happened. unavailable = the online voice
+ *  cannot work until the owner fixes the account, so the page should fall back or ask for the user's voice. */
+export function providerRefusal(status: number, bodyText: string): ProviderRefusal {
+  let code = "";
+  let message = "";
+  try {
+    const j = JSON.parse(bodyText) as Record<string, unknown>;
+    const err = (j.error ?? j) as Record<string, unknown> | string;
+    if (typeof err === "string") message = err;
+    else {
+      message = String(err.message ?? j.message ?? "");
+      const data = (err.data ?? {}) as Record<string, unknown>;
+      code = String(err.code ?? data.code ?? j.code ?? "");
+    }
+  } catch {
+    message = bodyText.slice(0, 200);
+  }
+  if (!/^[a-z_]+$/.test(code)) {
+    const m = /\b(api_access_not_included|insufficient_credits|insufficient_scope|invalid_api_key|plan_expired)\b/.exec(bodyText);
+    code = m ? m[1] : "";
+  }
+  if (code === "api_access_not_included" || /plan does not include api access/i.test(message))
+    return { code: "api_access_not_included", unavailable: true, error: "The online AI voice is paused: the voice provider plan does not include API access right now." };
+  if (code === "insufficient_credits") return { code, unavailable: true, error: "The online AI voice is paused: the voice provider has no credits left." };
+  if (status === 401 || code === "invalid_api_key") return { code: code || "unauthorized", unavailable: true, error: "The online AI voice is paused: the voice provider key was refused." };
+  if (status === 403) return { code: code || "forbidden", unavailable: true, error: "The online AI voice is paused: the voice provider refused access." };
+  return { code: code || String(status), unavailable: false, error: `The voice service did not accept this scene (HTTP ${status}). Press Retry.` };
+}

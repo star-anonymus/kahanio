@@ -523,3 +523,20 @@ test("worker feedback: validates tool and rating, trims comment, keeps only know
   assert.equal(sameSecret("abc", "abd"), false);
   assert.equal(sameSecret("", ""), false);
 });
+
+test("voice provider refusals: real reason instead of a bare 403; nothing secret echoed", async () => {
+  const { providerRefusal } = await import("../worker/core.ts");
+  const rpc = JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Your plan does not include API access.", data: { code: "api_access_not_included" } }, id: null });
+  const a = providerRefusal(403, rpc);
+  assert.equal(a.code, "api_access_not_included");
+  assert.equal(a.unavailable, true);
+  assert.match(a.error, /plan does not include API access/);
+  const b = providerRefusal(403, JSON.stringify({ error: { code: "api_access_not_included", message: "x" } }));
+  assert.equal(b.code, "api_access_not_included");
+  assert.equal(providerRefusal(402, JSON.stringify({ error: { code: "insufficient_credits" } })).unavailable, true);
+  assert.equal(providerRefusal(401, "nope").code, "unauthorized");
+  const c = providerRefusal(500, "<html>oops</html>");
+  assert.equal(c.unavailable, false);
+  assert.match(c.error, /HTTP 500/);
+  assert.doesNotMatch(c.error, /oops/);
+});

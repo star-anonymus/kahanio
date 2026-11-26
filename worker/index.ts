@@ -3,7 +3,7 @@
 // 15-minute session token; a per-IP rate limit on top. Nothing is stored.
 // FameSpeak's API is async and allows one generation at a time on the current plan, so this waits its turn,
 // polls until the audio is ready, then streams it back.
-import { corsHeaders, FAMESPEAK_API, sameSecret, validateFeedback, isPexelsVideoUrl, ONLINE_VOICES, SCRIPT_MODELS, signSession, validateScript, validateStock, validateTts, verifySession } from "./core.ts";
+import { corsHeaders, FAMESPEAK_API, providerRefusal, sameSecret, validateFeedback, isPexelsVideoUrl, ONLINE_VOICES, SCRIPT_MODELS, signSession, validateScript, validateStock, validateTts, verifySession } from "./core.ts";
 import { buildMessages } from "../src/llm.ts";
 import { pexelsSearchUrl, pickPexelsFile, type PexelsVideo } from "../src/stock.ts";
 
@@ -189,7 +189,12 @@ async function handle(req: Request, env: Env, cors: Record<string, string>): Pro
           id = ((await start.json()) as { id?: string }).id ?? "";
           break;
         }
-        if (start.status !== 429) return json({ error: `The voice service did not accept the text (HTTP ${start.status}).` }, 502, cors);
+        if (start.status !== 429) {
+          // Read the provider's own reason (the body never contains our key) instead of a bare status code.
+          const why = providerRefusal(start.status, await start.text().catch(() => ""));
+          console.log(`famespeak refused: ${start.status} ${why.code}`);
+          return json({ error: why.error, code: why.code, unavailable: why.unavailable }, why.unavailable ? 503 : 502, cors);
+        }
         const wait = Number(start.headers.get("Retry-After")) || 2;
         await sleep(Math.min(5, wait) * 1000);
       }

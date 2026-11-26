@@ -207,6 +207,7 @@ async function onlineScene(text: string, voice: string, onStatus: (s: string) =>
       continue;
     }
     if (j.quota) throw new QuotaError(j.error ?? "The online voice is not available right now.");
+    if ((j as { unavailable?: boolean }).unavailable) throw new QuotaError(j.error ?? "The online AI voice is paused right now.");
     throw new Error(j.error ?? `The voice service did not answer (HTTP ${r.status}). Press Retry.`);
   }
   throw new QuotaError("The online voice is very busy right now.");
@@ -240,9 +241,11 @@ export async function speakScenes(scenes: Scene[], voice: VoiceOption, onStatus:
         continue;
       } catch (e) {
         // When the online voice is unavailable or too busy, English falls back to the on-device voice. Urdu has no fallback.
-        if (!(e instanceof QuotaError) || voice.lang !== "en") throw e;
+        if (!(e instanceof QuotaError)) throw e;
+        if (voice.lang !== "en")
+          throw new Error(`${e.message} For Urdu or Hindi, choose My voice (record or upload your voice) for now, or press Retry later.`);
         engine = "kokoro";
-        note = "The online voice was busy, so this video uses the free on-device voice.";
+        note = `${e.message} This video uses the free on-device English voice instead.`;
         parts.length = 0;
         i = -1;
         continue;
